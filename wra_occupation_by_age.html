@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WRA 拘留營名冊：各年齡層前 10 大職業分布（堆疊長條圖）</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+    }
+    header {
+      margin-bottom: 24px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.65rem;
+      font-weight: 700;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .upload-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 24px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .upload-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-weight: 600;
+      font-size: 0.9rem;
+      margin-bottom: 6px;
+    }
+    .field input[type="file"],
+    .field select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      font-size: 0.9rem;
+    }
+    .btn {
+      padding: 10px 20px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    .btn:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .status.error { color: #dc2626; }
+    .status.ok { color: #16a34a; }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 22px;
+    }
+    .chart-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .chart-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.15rem;
+    }
+    .chart-meta {
+      margin: 0 0 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .chart-wrap {
+      position: relative;
+      height: 380px;
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>WRA 拘留營名冊：各年齡層前 10 大職業分布</h1>
+      <p class="subtitle">依 1942 年建檔基準計算年齡，各年齡層獨立繪製一張堆疊長條圖（依性別堆疊：男性 M / 女性 F）。</p>
+    </header>
+
+    <section class="upload-panel">
+      <div class="upload-grid">
+        <div class="field">
+          <label for="dataFile">1. 上傳名冊資料檔（wra_拘留營名冊.csv）</label>
+          <input type="file" id="dataFile" accept=".csv" />
+        </div>
+        <div class="field">
+          <label for="codebookFile">2. 上傳職業對照表（cl_251.csv）</label>
+          <input type="file" id="codebookFile" accept=".csv" />
+        </div>
+        <div class="field">
+          <label for="occCol">3. 職業欄位</label>
+          <select id="occCol">
+            <option value="w_occupqual1" selected>w_occupqual1（第一具備資格職業）</option>
+            <option value="w_occupqual2">w_occupqual2（第二具備資格職業）</option>
+            <option value="w_occupqual3">w_occupqual3（第三具備資格職業）</option>
+            <option value="w_occuppotn1">w_occuppotn1（第一潛在職業）</option>
+            <option value="w_occuppotn2">w_occuppotn2（第二潛在職業）</option>
+          </select>
+        </div>
+        <div>
+          <button id="renderBtn" class="btn" disabled>產生圖表</button>
+        </div>
+      </div>
+      <div id="status" class="status">請先選擇上方兩個 CSV 檔案。</div>
+    </section>
+
+    <main id="charts" class="charts-grid"></main>
+  </div>
+
+  <script>
+    const dataInput = document.getElementById("dataFile");
+    const cbInput = document.getElementById("codebookFile");
+    const occSelect = document.getElementById("occCol");
+    const renderBtn = document.getElementById("renderBtn");
+    const statusEl = document.getElementById("status");
+    const chartsEl = document.getElementById("charts");
+
+    let activeCharts = [];
+
+    function updateReadyState() {
+      const ready = dataInput.files.length > 0 && cbInput.files.length > 0;
+      renderBtn.disabled = !ready;
+      if (ready) {
+        statusEl.className = "status";
+        statusEl.textContent = "檔案已選取，請點擊「產生圖表」。";
+      }
+    }
+
+    dataInput.addEventListener("change", updateReadyState);
+    cbInput.addEventListener("change", updateReadyState);
+
+    // RFC 4180 CSV parser (handles quoted commas, escaped quotes, CRLF/LF, UTF-8 BOM)
+    function parseCSV(text) {
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            row.push(field);
+            field = "";
+          } else if (ch === "\r") {
+            if (text[i + 1] === "\n") i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+          } else if (ch === "\n") {
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += ch;
+          }
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function readFileText(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file, "UTF-8");
+      });
+    }
+
+    function mapOccupation(code, codeMap) {
+      const c = (code || "").trim();
+      if (!c) return "";
+      if (codeMap.has(c)) return `${c} - ${codeMap.get(c)}`;
+      if (/^\d{1,2}$/.test(c)) {
+        const padded = c.padStart(3, "0");
+        if (codeMap.has(padded)) return `${padded} - ${codeMap.get(padded)}`;
+      }
+      return `${c}（未直接對應 cl_251）`;
+    }
+
+    function getAgeGroup(age) {
+      if (age < 18) return "18 歲以下";
+      if (age <= 29) return "18–29 歲";
+      if (age <= 44) return "30–44 歲";
+      if (age <= 59) return "45–59 歲";
+      return "60 歲以上";
+    }
+
+    const AGE_GROUPS = ["18 歲以下", "18–29 歲", "30–44 歲", "45–59 歲", "60 歲以上"];
+
+    renderBtn.addEventListener("click", async () => {
+      try {
+        renderBtn.disabled = true;
+        statusEl.className = "status";
+        statusEl.textContent = "正在讀取與解析 CSV 資料，請稍候...";
+
+        const [dataText, cbText] = await Promise.all([
+          readFileText(dataInput.files[0]),
+          readFileText(cbInput.files[0]),
+        ]);
+
+        // Build codebook map
+        const cbRows = parseCSV(cbText);
+        const cbHeader = cbRows[0].map((h) => h.trim());
+        const codeIdx = cbHeader.indexOf("Code");
+        const meanIdx = cbHeader.indexOf("Meaning");
+        if (codeIdx === -1 || meanIdx === -1) {
+          throw new Error("cl_251.csv 缺少 Code 或 Meaning 欄位。");
+        }
+        const codeMap = new Map();
+        for (let i = 1; i < cbRows.length; i++) {
+          const r = cbRows[i];
+          if (r.length > Math.max(codeIdx, meanIdx)) {
+            codeMap.set(r[codeIdx].trim(), r[meanIdx].trim());
+          }
+        }
+
+        // Parse main dataset
+        const dataRows = parseCSV(dataText);
+        const headers = dataRows[0].map((h) => h.trim());
+        const yearIdx = headers.indexOf("m_birthyear");
+        const genderIdx = headers.indexOf("m_gender");
+        const occIdx = headers.indexOf(occSelect.value);
+
+        if (yearIdx === -1 || genderIdx === -1 || occIdx === -1) {
+          throw new Error(`資料檔缺少必要欄位（m_birthyear / m_gender / ${occSelect.value}）。`);
+        }
+
+        const stats = {};
+        for (const g of AGE_GROUPS) {
+          stats[g] = { total: 0, withOcc: 0, occ: new Map() };
+        }
+
+        for (let i = 1; i < dataRows.length; i++) {
+          const r = dataRows[i];
+          if (r.length <= Math.max(yearIdx, genderIdx, occIdx)) continue;
+          const y = parseInt(r[yearIdx], 10);
+          if (Number.isNaN(y)) continue;
+
+          const grp = getAgeGroup(1942 - y);
+          stats[grp].total++;
+
+          const occRaw = (r[occIdx] || "").trim();
+          if (!occRaw) continue;
+          stats[grp].withOcc++;
+
+          const label = mapOccupation(occRaw, codeMap);
+          const gender = (r[genderIdx] || "").trim().toUpperCase();
+          if (!stats[grp].occ.has(label)) {
+            stats[grp].occ.set(label, { M: 0, F: 0, Other: 0, total: 0 });
+          }
+          const entry = stats[grp].occ.get(label);
+          if (gender === "M") entry.M++;
+          else if (gender === "F") entry.F++;
+          else entry.Other++;
+          entry.total++;
+        }
+
+        // Clear old charts
+        activeCharts.forEach((c) => c.destroy());
+        activeCharts = [];
+        chartsEl.innerHTML = "";
+
+        // Render one stacked bar chart per age group
+        for (const grp of AGE_GROUPS) {
+          const grpData = stats[grp];
+          const top10 = Array.from(grpData.occ.entries())
+            .sort((a, b) => b[1].total - a[1].total)
+            .slice(0, 10);
+
+          const card = document.createElement("section");
+          card.className = "chart-card";
+          card.innerHTML = `
+            <h2>${grp} — 前 10 大職業分布（${occSelect.value}）</h2>
+            <p class="chart-meta">該年齡層總人數：${grpData.total.toLocaleString()} 人｜有職業紀錄：${grpData.withOcc.toLocaleString()} 人</p>
+            <div class="chart-wrap"><canvas></canvas></div>
+          `;
+          chartsEl.appendChild(card);
+
+          const ctx = card.querySelector("canvas").getContext("2d");
+          const labels = top10.map(([name]) => name);
+          const maleData = top10.map(([, v]) => v.M);
+          const femaleData = top10.map(([, v]) => v.F);
+
+          const chart = new Chart(ctx, {
+            type: "bar",
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: "男性 (M)",
+                  data: maleData,
+                  backgroundColor: "#3b82f6",
+                  borderRadius: 3,
+                },
+                {
+                  label: "女性 (F)",
+                  data: femaleData,
+                  backgroundColor: "#ec4899",
+                  borderRadius: 3,
+                },
+              ],
+            },
+            options: {
+              indexAxis: "y",
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: {
+                  stacked: true,
+                  title: { display: true, text: "人數" },
+                },
+                y: {
+                  stacked: true,
+                  ticks: {
+                    autoSkip: false,
+                    font: { size: 12 },
+                  },
+                },
+              },
+              plugins: {
+                legend: { position: "top" },
+                tooltip: {
+                  callbacks: {
+                    afterBody: (items) => {
+                      const idx = items[0].dataIndex;
+                      const tot = top10[idx][1].total;
+                      const pct = grpData.withOcc ? ((tot / grpData.withOcc) * 100).toFixed(1) : "0.0";
+                      return `合計：${tot.toLocaleString()} 人（佔該年齡層有職業者 ${pct}%）`;
+                    },
+                  },
+                },
+              },
+            },
+          });
+          activeCharts.push(chart);
+        }
+
+        statusEl.className = "status ok";
+        statusEl.textContent = `完成！已解析 ${(dataRows.length - 1).toLocaleString()} 筆資料，並產生 5 個年齡層的堆疊長條圖。`;
+      } catch (err) {
+        statusEl.className = "status error";
+        statusEl.textContent = `發生錯誤：${err.message}`;
+      } finally {
+        renderBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
